@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pairing-solver playground</title>
+<meta name="description" content="Run the pairing-solver in the browser: enter an options book and see the lowest strategy-based margin, the structures that reach it, and a greedy pairing for comparison.">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --axis: #c3c2b7;
+    --border: rgba(11, 11, 11, .14); --control: #ffffff; --link: #1c5cab; --focus: #2a78d6;
+    --line: #1c5cab; --gain: #006300; --loss: #b3261e; --zero: #a9a8a1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink-2: #c3c2b7; --axis: #383835;
+      --border: rgba(255, 255, 255, .16); --control: #242423; --link: #86b6ef; --focus: #6da7ec;
+      --line: #86b6ef; --gain: #0ca30c; --loss: #f2766b; --zero: #6b6a64;
+    }
+  }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { box-sizing: border-box; max-width: 860px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 6px 0; }
+  a { color: var(--link); text-underline-offset: 2px; }
+  .small { font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+  label { display: grid; gap: 2px; font-size: 13px; color: var(--ink-2); }
+  input, select, button {
+    font: inherit; font-size: 14px; color: var(--ink); background: var(--control);
+    border: 1px solid var(--border); border-radius: 8px; min-height: 32px; box-sizing: border-box; padding: 2px 8px;
+  }
+  input[type="number"] { width: 92px; }
+  input.date { width: 118px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  :is(input, select, button, a):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  td.num, th.num { text-align: right; }
+  .legs td { padding: 3px 4px; }
+  .legs input[type="number"] { width: 84px; }
+  .scroll { overflow-x: auto; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 12px; }
+  .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .totals div { display: grid; }
+  .totals dt { font-size: 13px; color: var(--ink-2); }
+  .totals dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .good { color: var(--gain); }
+  .error { color: var(--loss); }
+  svg text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  svg .axis { stroke: var(--axis); }
+  svg .zero { stroke: var(--zero); stroke-dasharray: 3 3; }
+  svg .pl { fill: none; stroke: var(--line); stroke-width: 2; }
+  svg .spot { stroke: var(--ink-2); stroke-dasharray: 2 3; }
+  footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<main>
+<h1>pairing-solver playground</h1>
+<p class="small">The solver from <a href="/projects/pairing-solver/">pairing-solver</a>, compiled to WebAssembly and running in this page. Enter an options book on one underlying and it finds the split into FINRA 4210 / Cboe strategy-based margin structures with the lowest total requirement. Nothing is sent anywhere. Not margin advice: a broker's house rules can be stricter than the rules encoded here.</p>
+
+<div class="row" style="margin-top:14px">
+  <label>Example book
+    <select id="preset"></select>
+  </label>
+  <button type="button" id="solve" class="primary">Solve</button>
+  <span id="status" class="small" aria-live="polite">Loading the solver…</span>
+</div>
+<p id="note" class="small"></p>
+
+<h2>Market and rules</h2>
+<div class="row">
+  <label>Underlying price<input type="number" id="underlying" step="0.01" min="0"></label>
+  <label>As of<input class="date" id="as_of" placeholder="YYYY-MM-DD"></label>
+  <label>Stock shares<input type="number" id="stock" step="1"></label>
+  <label>Product
+    <select id="product">
+      <option value="equity">Equity or ETF</option>
+      <option value="narrow_index">Narrow index</option>
+      <option value="broad_index">Broad index</option>
+    </select>
+  </label>
+  <label>Basis
+    <select id="basis"><option value="maintenance">Maintenance</option><option value="initial">Initial</option></select>
+  </label>
+  <label>Spread expirations
+    <select id="expiry_rule">
+      <option value="pairwise">Each short has a long expiring no earlier</option>
+      <option value="nearest_long">Every short expires by the earliest long</option>
+      <option value="same_expiry">All legs expire together</option>
+    </select>
+  </label>
+</div>
+
+<h2>Options</h2>
+<p class="small">Strike and value are per share. Quantity is in contracts, positive long and negative short. Deliverable is shares per contract (100 unless adjusted).</p>
+<div class="scroll">
+<table class="legs">
+  <thead><tr><th>#</th><th>Type</th><th>Strike</th><th>Expiry</th><th>Quantity</th><th>Value</th><th>Deliverable</th><th></th></tr></thead>
+  <tbody id="legs"></tbody>
+</table>
+</div>
+<div class="row" style="margin-top:8px"><button type="button" id="add">Add option</button></div>
+
+<div id="results" class="panel" hidden>
+  <dl class="totals">
+    <div><dt>Lowest requirement</dt><dd id="r-total"></dd></div>
+    <div><dt>Greedy pairing</dt><dd id="r-greedy"></dd></div>
+    <div><dt>Every position alone</dt><dd id="r-alone"></dd></div>
+    <div><dt>Proven lower bound</dt><dd id="r-bound"></dd></div>
+  </dl>
+  <p id="r-summary" class="small"></p>
+  <h2>Structures</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Structure</th><th>Legs</th><th class="num">Requirement</th></tr></thead>
+    <tbody id="r-structures"></tbody>
+  </table></div>
+  <h2>Profit and loss at expiration</h2>
+  <p class="small">The whole book held to the options' expiration, net of the values entered, against the underlying's price. The dashed vertical line is the current price. With several expirations, every option is valued at its intrinsic value.</p>
+  <svg id="chart" viewBox="0 0 820 260" role="img" aria-label="Profit and loss at expiration against the underlying price." style="width:100%;height:auto"></svg>
+</div>
+<p id="error" class="error" role="alert" hidden></p>
+
+<footer class="small">
+  <p>The solver runs exact here (a relative gap of zero), so "Lowest requirement" is proven optimal for the encoded rules. The rules, their citations and the open interpretation questions are in <a href="https://github.com/brmurrell3/pairing-solver/blob/main/docs/rules.md">docs/rules.md</a>; the source is at <a href="https://github.com/brmurrell3/pairing-solver">github.com/brmurrell3/pairing-solver</a>. Times shown are this browser's, which run several times slower than the native library.</p>
+</footer>
+</main>
+
+<script type="module">
+import createModule from "./pairing.js";
+
+const $ = (id) => document.getElementById(id);
+const usd = (x) => x.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+// Deterministic draws, so the market-maker preset is the same book on every visit.
+function mulberry32(a) {
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function normCdf(x) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989422804014327 * Math.exp(-x * x / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x > 0 ? 1 - p : p;
+}
+function blackScholes(type, s, k, years, vol) {
+  const d1 = (Math.log(s / k) + vol * vol * years / 2) / (vol * Math.sqrt(years));
+  const d2 = d1 - vol * Math.sqrt(years);
+  const call = s * normCdf(d1) - k * normCdf(d2);
+  return type === "call" ? call : call - s + k;
+}
+function marketMaker() {
+  const rng = mulberry32(25);
+  const spot = 100, asOf = "2026-01-15";
+  const expiries = [["2026-02-20", 36 / 365], ["2026-03-20", 64 / 365], ["2026-04-17", 92 / 365]];
+  const seen = new Set(), options = [];
+  while (options.length < 25) {
+    const [expiry, years] = expiries[Math.floor(rng() * 3)];
+    const strike = 80 + 5 * Math.floor(rng() * 9);
+    const type = rng() < 0.5 ? "call" : "put";
+    const key = `${type}${strike}${expiry}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let quantity = Math.floor(rng() * 41) - 20;
+    if (quantity === 0) quantity = 5;
+    const value = Math.max(0.05, Math.round(blackScholes(type, spot, strike, years, 0.3) * 100) / 100);
+    options.push({ type, strike, expiry, quantity, value });
+  }
+  return { underlying: spot, as_of: asOf, stock_shares: -300, options };
+}
+
+const presets = [
+  {
+    name: "Iron condor, one contract a leg",
+    note: "From docs/proofs.md. Margined as one group, the loss is the larger wing, not the sum. The continuous bound is 1,622.90 and the whole-contract optimum is 1,629.00.",
+    book: { underlying: 97.29, as_of: "2026-01-15", options: [
+      { type: "call", strike: 107.5, expiry: "2026-04-17", quantity: -1, value: 2.34 },
+      { type: "call", strike: 115, expiry: "2026-04-17", quantity: 1, value: 1.07 },
+      { type: "put", strike: 75, expiry: "2026-04-17", quantity: 1, value: 0.22 },
+      { type: "put", strike: 90, expiry: "2026-04-17", quantity: -1, value: 2.71 },
+    ] },
+  },
+  {
+    name: "Uneven butterfly (Cboe manual)",
+    note: "The Cboe Margin Manual's non-symmetrical butterfly: long 10 45 calls, short 20 55 calls, long 10 60 calls. Its maximum loss is zero, so only the long premiums count. Prices are illustrative; the manual gives none.",
+    book: { underlying: 55, as_of: "2021-01-15", options: [
+      { type: "call", strike: 45, expiry: "2021-04-16", quantity: 10, value: 10.6 },
+      { type: "call", strike: 55, expiry: "2021-04-16", quantity: -20, value: 3.2 },
+      { type: "call", strike: 60, expiry: "2021-04-16", quantity: 10, value: 1.4 },
+    ] },
+  },
+  {
+    name: "Three calls the LP splits",
+    note: "From docs/proofs.md. The continuous relaxation pairs 11/9 of the short 45s at zero loss (bound 5,584.96); whole contracts cannot, and the optimum is 5,622.60.",
+    book: { underlying: 55.83, as_of: "2026-01-15", options: [
+      { type: "call", strike: 40, expiry: "2026-02-20", quantity: 1, value: 15.83 },
+      { type: "call", strike: 45, expiry: "2026-02-20", quantity: -3, value: 10.85 },
+      { type: "call", strike: 67.5, expiry: "2026-03-20", quantity: 4, value: 0.22 },
+    ] },
+  },
+  {
+    name: "Adjusted deliverables after a 3-for-2 split",
+    note: "Series that deliver 150 shares sit beside new 100-share series. Pairing balances share-equivalents, so two adjusted contracts offset three standard ones. Prices are illustrative.",
+    book: { underlying: 66.5, as_of: "2026-01-15", stock_shares: 0, options: [
+      { type: "call", strike: 60, expiry: "2026-03-20", quantity: 2, value: 8.1, deliverable: 150 },
+      { type: "call", strike: 70, expiry: "2026-03-20", quantity: -3, value: 2.05 },
+      { type: "put", strike: 60, expiry: "2026-03-20", quantity: -2, value: 1.1, deliverable: 150 },
+      { type: "put", strike: 55, expiry: "2026-03-20", quantity: 3, value: 0.45 },
+      { type: "call", strike: 75, expiry: "2026-03-20", quantity: 1, value: 0.7 },
+    ] },
+  },
+  {
+    name: "Market-maker book, 25 series",
+    note: "A generated book: 25 series across three expirations, up to 20 contracts each, short 300 shares. Values are Black-Scholes at 30% volatility.",
+    book: marketMaker(),
+  },
+  {
+    name: "Hardness gadget (3-dimensional matching)",
+    note: "The worked example of Theorem 1 in docs/proofs.md: long one call at 2 and 4, short two at 88 and 90, long one at 174 and 176. The butterflies 2/88/174 and 4/90/176 cover it at zero loss. The draft hardness proofs are not yet independently reviewed. Prices are illustrative.",
+    book: { underlying: 89, as_of: "2026-01-15", options: [
+      { type: "call", strike: 2, expiry: "2026-03-20", quantity: 1, value: 87.05 },
+      { type: "call", strike: 4, expiry: "2026-03-20", quantity: 1, value: 85.05 },
+      { type: "call", strike: 88, expiry: "2026-03-20", quantity: -2, value: 3.1 },
+      { type: "call", strike: 90, expiry: "2026-03-20", quantity: -2, value: 2.2 },
+      { type: "call", strike: 174, expiry: "2026-03-20", quantity: 1, value: 0.05 },
+      { type: "call", strike: 176, expiry: "2026-03-20", quantity: 1, value: 0.05 },
+    ] },
+  },
+];
+
+function legRow(o) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="idx"></td>
+    <td><select data-k="type"><option value="call">Call</option><option value="put">Put</option></select></td>
+    <td><input type="number" data-k="strike" step="0.5" min="0" aria-label="Strike"></td>
+    <td><input class="date" data-k="expiry" placeholder="YYYY-MM-DD" aria-label="Expiry"></td>
+    <td><input type="number" data-k="quantity" step="1" aria-label="Quantity"></td>
+    <td><input type="number" data-k="value" step="0.01" min="0" aria-label="Value"></td>
+    <td><input type="number" data-k="deliverable" step="1" min="1" aria-label="Deliverable"></td>
+    <td><button type="button" data-remove aria-label="Remove option">Remove</button></td>`;
+  for (const el of tr.querySelectorAll("[data-k]")) {
+    const k = el.dataset.k;
+    el.value = o[k] ?? (k === "deliverable" ? 100 : "");
+  }
+  tr.querySelector("[data-remove]").addEventListener("click", () => { tr.remove(); renumber(); });
+  return tr;
+}
+function renumber() {
+  [...$("legs").rows].forEach((tr, i) => { tr.querySelector(".idx").textContent = i + 1; });
+}
+function load(book) {
+  $("underlying").value = book.underlying;
+  $("as_of").value = book.as_of;
+  $("stock").value = book.stock_shares ?? 0;
+  $("product").value = book.product ?? "equity";
+  const tb = $("legs");
+  tb.replaceChildren(...book.options.map(legRow));
+  renumber();
+}
+function read() {
+  const options = [...$("legs").rows].map((tr) => {
+    const o = {};
+    for (const el of tr.querySelectorAll("[data-k]")) o[el.dataset.k] = el.value.trim();
+    return {
+      type: o.type, expiry: o.expiry, strike: Number(o.strike), quantity: Math.trunc(Number(o.quantity)),
+      value: Number(o.value), deliverable: Math.trunc(Number(o.deliverable || 100)),
+    };
+  }).filter((o) => o.quantity !== 0);
+  return {
+    underlying: Number($("underlying").value), as_of: $("as_of").value.trim(),
+    stock_shares: Math.trunc(Number($("stock").value || 0)), product: $("product").value,
+    basis: $("basis").value, expiry_rule: $("expiry_rule").value, rel_gap: 0, options,
+  };
+}
+function validate(book) {
+  const date = /^\d{4}-\d{2}(-\d{2})?$/;
+  if (!(book.underlying > 0)) return "Enter a positive underlying price.";
+  if (!date.test(book.as_of)) return "Enter the as-of date as YYYY-MM-DD.";
+  if (book.options.length === 0 && book.stock_shares === 0) return "Add at least one option or some stock.";
+  for (const [i, o] of book.options.entries()) {
+    if (!(o.strike > 0)) return `Option ${i + 1}: enter a positive strike.`;
+    if (!date.test(o.expiry)) return `Option ${i + 1}: enter the expiry as YYYY-MM-DD.`;
+    if (!(o.value >= 0)) return `Option ${i + 1}: enter a value of zero or more.`;
+    if (!(o.deliverable > 0)) return `Option ${i + 1}: enter a positive deliverable.`;
+    if (Math.abs(o.quantity) > 1e6) return `Option ${i + 1}: quantity is too large for the playground.`;
+  }
+  return null;
+}
+
+function legName(book, pos) {
+  if (pos === -1) return "stock";
+  const o = book.options[pos];
+  return `${o.expiry} ${o.strike} ${o.type === "call" ? "C" : "P"}${o.deliverable !== 100 ? ` (${o.deliverable} sh)` : ""}`;
+}
+// The solver reports leg quantities as positive amounts on the position's own side.
+function signed(book, l) {
+  const held = l.position === -1 ? book.stock_shares : book.options[l.position].quantity;
+  return `${held < 0 ? "−" : "+"}${l.quantity} ${legName(book, l.position)}`;
+}
+const kindNames = {
+  spread: "Spread group", straddle: "Straddle", covered_call: "Covered call", covered_put: "Covered put",
+  protective_put: "Protective put", protective_call: "Protective call", conversion: "Conversion",
+  reverse_conversion: "Reverse conversion", collar: "Collar", long_box: "Long box",
+};
+
+function chart(book) {
+  const svg = $("chart");
+  const W = 820, H = 260, L = 70, R = 12, T = 12, B = 34;
+  const strikes = book.options.map((o) => o.strike);
+  const lo = Math.max(0, Math.min(book.underlying, ...strikes) * 0.8);
+  const hi = Math.max(book.underlying, ...strikes) * 1.2;
+  const pl = (s) => book.options.reduce((a, o) => {
+    const intrinsic = o.type === "call" ? Math.max(0, s - o.strike) : Math.max(0, o.strike - s);
+    return a + o.quantity * o.deliverable * (intrinsic - o.value);
+  }, book.stock_shares * (s - book.underlying));
+  const xs = new Set([lo, hi, book.underlying, ...strikes]);
+  for (let i = 0; i <= 200; i++) xs.add(lo + (hi - lo) * i / 200);
+  const pts = [...xs].filter((s) => s >= lo && s <= hi).sort((a, b) => a - b).map((s) => [s, pl(s)]);
+  let yMin = Math.min(0, ...pts.map((p) => p[1])), yMax = Math.max(0, ...pts.map((p) => p[1]));
+  if (yMax - yMin < 1) { yMin -= 1; yMax += 1; }
+  const pad = (yMax - yMin) * 0.08; yMin -= pad; yMax += pad;
+  const X = (s) => L + (s - lo) / (hi - lo) * (W - L - R);
+  const Y = (v) => T + (yMax - v) / (yMax - yMin) * (H - T - B);
+  const nice = (span, n) => { const r = span / n, p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= r); };
+  const fmt = (v) => Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 })}k` : v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  let out = `<line class="axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`;
+  const sx = nice(hi - lo, 8);
+  for (let s = Math.ceil(lo / sx) * sx; s <= hi; s += sx) out += `<text x="${X(s)}" y="${H - B + 18}" text-anchor="middle">${fmt(s)}</text>`;
+  const sy = nice(yMax - yMin, 5);
+  for (let v = Math.ceil(yMin / sy) * sy; v <= yMax; v += sy) out += `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  out += `<line class="zero" x1="${L}" y1="${Y(0)}" x2="${W - R}" y2="${Y(0)}"/>`;
+  out += `<line class="spot" x1="${X(book.underlying)}" y1="${T}" x2="${X(book.underlying)}" y2="${H - B}"/>`;
+  out += `<polyline class="pl" points="${pts.map(([s, v]) => `${X(s).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}"/>`;
+  out += `<text x="${(L + W - R) / 2}" y="${H - 2}" text-anchor="middle">Underlying price at expiration</text>`;
+  svg.innerHTML = out;
+}
+
+// Browsers round timers to 0.1 ms or coarser, so small books read as zero.
+const ms = (t) => t < 0.1 ? "under 0.1 ms" : `${t.toFixed(1)} ms`;
+let solver = null;
+function run() {
+  $("error").hidden = true;
+  const book = read();
+  const problem = validate(book);
+  if (problem) { $("error").textContent = problem; $("error").hidden = false; return; }
+  const t0 = performance.now();
+  const s = solver.solve(book);
+  const wall = performance.now() - t0;
+  if (s.error) { $("error").textContent = `The solver rejected the book: ${s.error}`; $("error").hidden = false; return; }
+  $("r-total").textContent = usd(s.total);
+  $("r-greedy").textContent = usd(s.greedy);
+  $("r-alone").textContent = usd(s.all_standalone);
+  $("r-bound").textContent = usd(s.bound);
+  const saved = s.greedy - s.total;
+  $("r-summary").innerHTML = (saved > 0.005
+    ? `<span class="good">${usd(saved)} below greedy (${(100 * saved / s.greedy).toFixed(1)}%)</span>. `
+    : "Greedy finds the same total on this book. ")
+    + `${s.optimal ? "Proven optimal" : "Stopped at the node limit"}; continuous relaxation ${usd(s.lp_bound)}. `
+    + `Solved in ${ms(s.solve_ms)} (${s.rows} rows, ${s.columns} columns, ${s.nodes} branch-and-bound ${s.nodes === 1 ? "node" : "nodes"}); with greedy and the page update, ${ms(wall)}.`;
+  const rows = [];
+  for (const x of s.structures) {
+    rows.push(`<tr><td>${kindNames[x.kind] ?? x.kind}</td><td>${x.legs.map((l) => signed(book, l)).join(", ")}</td><td class="num">${usd(x.requirement)}</td></tr>`);
+  }
+  for (const r of s.residuals) {
+    rows.push(`<tr><td>Standalone</td><td>${signed(book, r)}</td><td class="num">${usd(r.requirement)}</td></tr>`);
+  }
+  $("r-structures").innerHTML = rows.join("") || `<tr><td colspan="3">Nothing held.</td></tr>`;
+  chart(book);
+  $("results").hidden = false;
+}
+
+const sel = $("preset");
+presets.forEach((p, i) => sel.add(new Option(p.name, i)));
+function choose(i) { load(presets[i].book); $("note").textContent = presets[i].note; if (solver) run(); }
+sel.addEventListener("change", () => choose(Number(sel.value)));
+$("add").addEventListener("click", () => {
+  const rows = $("legs").rows, last = rows.length ? rows[rows.length - 1].querySelector('[data-k="expiry"]').value : "";
+  $("legs").append(legRow({ type: "call", expiry: last, quantity: 1, value: 0, deliverable: 100 })); renumber();
+});
+$("solve").addEventListener("click", () => solver && run());
+for (const id of ["basis", "expiry_rule", "product"]) $(id).addEventListener("change", () => solver && run());
+choose(0);
+
+createModule().then((m) => { solver = m; $("status").textContent = ""; run(); })
+  .catch((e) => { $("status").textContent = `The solver did not load: ${e.message}`; });
+</script>
+</body>
+</html>

@@ -2,11 +2,12 @@
 title: "pairing-solver"
 description: "Finding the Lowest Strategy-Based Margin for an Options Book"
 weight: 1
-tags: ["optimization", "options", "margin", "cpp", "linear-programming"]
+tags: ["optimization", "options", "margin", "cpp", "linear-programming", "wasm", "lean4"]
 summary: "Realtime C++20 solver that splits an options book into FINRA and Cboe margin structures at the lowest total requirement."
 ShowToc: false
 ---
 
+[Playground](playground.html) ·
 [Source code](https://github.com/brmurrell3/pairing-solver) ·
 [Proofs](https://github.com/brmurrell3/pairing-solver/blob/main/docs/proofs.md) ·
 [Benchmark tables](https://github.com/brmurrell3/pairing-solver/blob/main/docs/benchmarks.md)
@@ -69,17 +70,44 @@ optimum and against a greedy pairing baseline:
 |---|---|
 | 3,000 small portfolios against exhaustive search | Same optimum on every one |
 | 1,000 portfolios of up to 40 series against HiGHS | Within 1%, never below |
-| Against greedy pairing, retail-like books | 5.6% lower requirement on average |
-| Against greedy pairing, market-maker books | 11.0% lower |
-| Against greedy pairing, adjusted deliverables | 16.5% lower |
-| Pricing one order on a 1,000-series book | 2.6 to 7.3 ms median, all 240 under 12 ms |
-| Loading a 1,000-series book | 29 ms |
-| Pricing one order on a 5,000-series book | 25 to 53 ms median, p99 75 to 103 ms |
-| Loading a 5,000-series book | 2.0 s |
+| Loading a 1,000-series book | 23.5 ms |
+| One-leg order on a 1,000-series book | 3.5 to 5.5 ms median, p99 7.3 to 9.0 ms |
+| Multi-leg order (4 resizes, roll, new condor), 1,000 series | 5.6 to 7.4 ms median, p99 10 to 37 ms |
+| Loading a 5,000-series book | 646 ms |
+| One-leg order on a 5,000-series book | 26 to 56 ms median, p99 57 to 75 ms |
 
-Times are from an Apple M3 Max. The
+<a href="orders.svg" style="display:block;box-shadow:none"><img src="orders.svg" alt="Dot-and-bar chart of order pricing time, median to 99th percentile, in milliseconds on a log scale, for six order kinds. On a 1,000-series book every kind has a median between 3.5 and 7.4 ms and a p99 between 7.3 and 37 ms, all under a dashed 50 ms line. On a 5,000-series book medians run from 21 to 56 ms and p99s from 30 to 171 ms; every kind but the roll has a p99 above 50 ms." loading="lazy" style="width:100%;padding:10px 12px;background:#fff;border-radius:var(--radius)"></a>
+
+At 1,000 series every order kind stays well inside a 50 ms budget. At 5,000
+series most medians are under it (a new series takes 56 ms), but only the
+roll's p99 is, and a new condor's p99 reaches 171 ms.
+
+Against HiGHS with both stopping within 1% of optimal on the same models, the
+solver is 12 to 30 times faster up to 1,000 series. At 5,000 series the
+advantage shrinks to 1.7 times.
+
+<a href="highs.svg" style="display:block;box-shadow:none"><img src="highs.svg" alt="Bar chart of the median speedup over HiGHS with both stopping within 1% of optimal: retail books 30.4 times, market-maker books of 10 series 28.1, 30 series 26.2, 100 series 11.7, 300 series 22.3, 1,000 series 21.5 and 5,000 series 1.74." loading="lazy" style="width:100%;padding:10px 12px;background:#fff;border-radius:var(--radius)"></a>
+
+The optimum is lower than a greedy pairing by 5.6% on retail-like books, 11.0%
+on market-maker books and 16.5% where some series have adjusted deliverables,
+on average. The adversarial family is built to defeat greedy pairing.
+
+<a href="savings.svg" style="display:block;box-shadow:none"><img src="savings.svg" alt="Bar chart of the mean saving of the optimum against a greedy pairing: retail 5.6%, adjusted deliverables 16.5%, market maker 11.0%, and adversarial, a constructed family, 39.2%." loading="lazy" style="width:100%;padding:10px 12px;background:#fff;border-radius:var(--radius)"></a>
+
+Times are from an Apple M3 Max on one thread, measured for v1.3.0 on
+2026-12-09. The
 [benchmark tables](https://github.com/brmurrell3/pairing-solver/blob/main/docs/benchmarks.md)
-have the full runs and the command that regenerates them.
+have the full runs and the command that regenerates them, and
+`tools/site_charts.py` draws these charts from them.
+
+## Try it
+
+The [playground](playground.html) runs the same solver, compiled to
+WebAssembly, in the browser. It has example books from the proofs and the
+Cboe manual, including the three-call book whose continuous relaxation splits
+contracts into ninths, and the hardness reduction's worked example. The
+library can also be called from C through a small C interface and from Python
+through a standard-library wrapper.
 
 ## How hard is it in general?
 
@@ -90,7 +118,8 @@ NP-hard once butterflies and condors count as spreads. They show it is also
 NP-hard for a single max-loss group, but only through strikes with many
 digits. A dynamic program over strikes solves that case in time polynomial in
 the contracts held and the strike range. The hard instances are constructed
-worst cases, not typical books.
+worst cases, not typical books. Whether these results are new has not been
+established.
 
 The reductions behind these results are also machine-checked in Lean 4
 ([lean/README.md](https://github.com/brmurrell3/pairing-solver/blob/main/lean/README.md)).

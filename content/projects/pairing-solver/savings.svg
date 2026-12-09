@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 216" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#191919">
+<rect width="720" height="216" fill="#fff"/>
+<text x="20" y="26" font-weight="600">How much lower the optimum is than a greedy pairing</text>
+<text x="20" y="46" fill="#666666" font-size="12">Mean over each family's books of (greedy - optimum) / greedy. Exact solves, default rule set.</text>
+<text x="188" y="85.0" text-anchor="end">retail</text>
+<rect x="200" y="71" width="55.9" height="20" rx="4" fill="#257de0"/>
+<text x="261.9" y="85.0" fill="#191919">5.6%</text>
+<text x="188" y="119.0" text-anchor="end">adjusted deliverables</text>
+<rect x="200" y="105" width="164.8" height="20" rx="4" fill="#257de0"/>
+<text x="370.8" y="119.0" fill="#191919">16.5%</text>
+<text x="188" y="153.0" text-anchor="end">market maker</text>
+<rect x="200" y="139" width="109.9" height="20" rx="4" fill="#257de0"/>
+<text x="315.9" y="153.0" fill="#191919">11.0%</text>
+<text x="188" y="187.0" text-anchor="end">adversarial (constructed)</text>
+<rect x="200" y="173" width="392.3" height="20" rx="4" fill="#257de0"/>
+<text x="598.3" y="187.0" fill="#191919">39.2%</text>
+<line x1="200" y1="64" x2="200" y2="200" stroke="#666666"/>
+</svg>
