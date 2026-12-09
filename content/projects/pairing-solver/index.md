@@ -10,7 +10,8 @@ ShowToc: false
 [Playground](playground.html) ·
 [Source code](https://github.com/brmurrell3/pairing-solver) ·
 [Proofs](https://github.com/brmurrell3/pairing-solver/blob/main/docs/proofs.md) ·
-[Benchmark tables](https://github.com/brmurrell3/pairing-solver/blob/main/docs/benchmarks.md)
+[Benchmark tables](https://github.com/brmurrell3/pairing-solver/blob/main/docs/benchmarks.md) ·
+[Report (PDF)](pairing-solver-report.pdf)
 
 An account that holds options must keep margin against them. FINRA Rule
 4210(f)(2) and Cboe Rule 10.3 let offsetting positions be margined together as
