@@ -79,7 +79,7 @@ optimum and against a greedy pairing baseline:
 
 <a href="orders.svg" style="display:block;box-shadow:none"><img src="orders.svg" alt="Dot-and-bar chart of order pricing time, median to 99th percentile, in milliseconds on a log scale, for six order kinds. On a 1,000-series book every kind has a median between 3.5 and 7.4 ms and a p99 between 7.3 and 37 ms, all under a dashed 50 ms line. On a 5,000-series book medians run from 21 to 56 ms and p99s from 30 to 171 ms; every kind but the roll has a p99 above 50 ms." loading="lazy" style="width:100%;padding:10px 12px;background:#fff;border-radius:var(--radius)"></a>
 
-At 1,000 series every order kind stays well inside a 50 ms budget. At 5,000
+At 1,000 series every order kind stays inside a 50 ms budget. At 5,000
 series most medians are under it (a new series takes 56 ms), but only the
 roll's p99 is, and a new condor's p99 reaches 171 ms.
 
@@ -122,7 +122,8 @@ the contracts held and the strike range. The hard instances are constructed
 worst cases, not typical books. Whether these results are new has not been
 established.
 
-The reductions behind these results are also machine-checked in Lean 4
+The reductions behind these results, and the "check only the strikes" fact
+above, are also machine-checked in Lean 4
 ([lean/README.md](https://github.com/brmurrell3/pairing-solver/blob/main/lean/README.md)).
 That confirms each proof follows from its definitions, not that the
 definitions match the rule text.
